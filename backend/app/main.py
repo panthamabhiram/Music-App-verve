@@ -228,7 +228,8 @@ async def track_lyrics(video_id: str, title: str = "", artist: str = "") -> Dict
 async def stream_audio(video_id: str, request: Request):
     info = await music_service.resolve_stream_info(video_id)
     if not info:
-        raise HTTPException(status_code=404, detail="Audio stream unavailable")
+        err = music_service.get_last_stream_error(video_id)
+        raise HTTPException(status_code=404, detail=f"Audio stream unavailable: {err}" if err else "Audio stream unavailable")
 
     range_header = request.headers.get("range")
     req_headers: Dict[str, str] = {

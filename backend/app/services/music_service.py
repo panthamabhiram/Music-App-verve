@@ -452,6 +452,13 @@ async def get_lyrics(video_id: str, title: str = "", artist: str = "") -> List[D
         return []
 
 
+_last_stream_errors: Dict[str, str] = {}
+
+
+def get_last_stream_error(video_id: str) -> str:
+    return _last_stream_errors.get(video_id, "")
+
+
 async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Optional[Dict[str, Any]]:
     now = time.time()
     if not force_refresh and video_id in _stream_cache:
@@ -473,7 +480,7 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
             import os
             import tempfile
 
-            ydl_opts = {
+            base_opts: Dict[str, Any] = {
                 "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
                 "quiet": True,
                 "no_warnings": True,
@@ -499,23 +506,41 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
                     except Exception:
                         with open(cookie_file, "w", encoding="utf-8") as cf:
                             cf.write(yt_cookies)
-                ydl_opts["cookiefile"] = cookie_file
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-                return {
-                    "url": info["url"],
-                    "ext": info.get("ext", "m4a"),
-                    "duration": info.get("duration", 0),
-                    "filesize": info.get("filesize") or info.get("filesize_approx") or 0,
-                    "headers": info.get("http_headers") or {},
-                }
+                base_opts["cookiefile"] = cookie_file
+
+            client_attempts = [
+                ["android_vr"],
+                ["tv_embedded", "ios"],
+                None,
+            ]
+            last_err = ""
+            for clients in client_attempts:
+                opts = dict(base_opts)
+                if clients:
+                    opts["extractor_args"] = {"youtube": {"player_client": clients}}
+                try:
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+                        if info and info.get("url"):
+                            return {
+                                "url": info["url"],
+                                "ext": info.get("ext", "m4a"),
+                                "duration": info.get("duration", 0),
+                                "filesize": info.get("filesize") or info.get("filesize_approx") or 0,
+                                "headers": info.get("http_headers") or {},
+                            }
+                except Exception as exc:
+                    last_err = str(exc)
+            raise RuntimeError(last_err or "yt-dlp returned no stream url")
 
         try:
             async with _extract_sem:
                 data = await asyncio.to_thread(_extract)
+            _last_stream_errors.pop(video_id, None)
             _stream_cache[video_id] = (time.time(), data)
             return data
-        except Exception:
+        except Exception as exc:
+            _last_stream_errors[video_id] = str(exc)[:300]
             return None
 
 
