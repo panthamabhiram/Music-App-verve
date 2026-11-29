@@ -7,6 +7,7 @@ import { useLibraryStore } from '../../store/useLibraryStore';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useUIStore } from '../../store/useUIStore';
 import { formatCompactNumber } from '../../utils/artwork';
+import { SpatialAudioPanel } from './SpatialAudioPanel';
 
 const LiveSpectrum: React.FC<{ isPlaying: boolean; accent: string }> = ({ isPlaying, accent }) => {
   const [bars, setBars] = useState<number[]>(new Array(16).fill(12));
@@ -138,6 +139,7 @@ export const RightSidebar: React.FC = () => {
           {rightPanelMode === 'npv' && (contextName || 'Now Playing')}
           {rightPanelMode === 'queue' && 'Queue'}
           {rightPanelMode === 'devices' && 'Connect to a device'}
+          {rightPanelMode === 'spatial' && 'Spatial Audio Studio'}
         </div>
         <button
           className="encore-icon-btn"
@@ -449,6 +451,8 @@ export const RightSidebar: React.FC = () => {
             )}
           </div>
         )}
+
+        {rightPanelMode === 'spatial' && <SpatialAudioPanel />}
 
         {rightPanelMode === 'devices' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

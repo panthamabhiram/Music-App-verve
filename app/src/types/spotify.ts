@@ -100,7 +100,7 @@ export interface CategoryObject {
 
 export type RepeatMode = 'off' | 'context' | 'track';
 
-export type RightPanelMode = 'npv' | 'queue' | 'devices' | null;
+export type RightPanelMode = 'npv' | 'queue' | 'devices' | 'spatial' | null;
 
 export interface ContextMenuState {
   x: number;

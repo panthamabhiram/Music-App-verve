@@ -149,8 +149,8 @@ export const GlobalNavBar: React.FC = () => {
         <button
           className="encore-btn encore-btn-tinted hide-on-tablet"
           style={{ fontSize: 13 }}
-          onClick={() => openModal({ type: 'oauthInfo' })}
-          title="FastAPI Full-Audio Engine Active"
+          onClick={() => useUIStore.getState().setRightPanelMode('spatial')}
+          title="Open Spatial Audio Studio (HRTF 3D + 5-Band EQ)"
         >
           <span
             style={{
@@ -161,7 +161,7 @@ export const GlobalNavBar: React.FC = () => {
               display: 'inline-block',
             }}
           />
-          Verve Audio
+          Spatial 3D
         </button>
 
         <button

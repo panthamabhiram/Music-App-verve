@@ -1,4 +1,5 @@
 import { TrackObject } from '../types/spotify';
+import { AudioDSPSettings, SOUND_PRESETS, SpatialAudioDSP } from './SpatialAudioDSP';
 
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -251,6 +252,7 @@ type EngineCallbacks = {
 class LocalAudioEngine {
   private audioEl: HTMLAudioElement;
   private audioCtx: AudioContext | null = null;
+  private dsp: SpatialAudioDSP | null = null;
   private gainNode: GainNode | null = null;
   private analyserNode: AnalyserNode | null = null;
   private blobUrlCache = new Map<string, string>();
@@ -258,6 +260,11 @@ class LocalAudioEngine {
   private callbacks: EngineCallbacks | null = null;
   private volume = 0.75;
   private muted = false;
+  private dspSettings: AudioDSPSettings = {
+    preset: 'spatial-atmos',
+    ...SOUND_PRESETS['spatial-atmos'],
+    eqBands: [...SOUND_PRESETS['spatial-atmos'].eqBands],
+  };
 
   constructor() {
     this.audioEl = new Audio();
@@ -295,15 +302,23 @@ class LocalAudioEngine {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     this.audioCtx = new Ctx({ latencyHint: 'playback' });
     const source = this.audioCtx.createMediaElementSource(this.audioEl);
+    this.dsp = new SpatialAudioDSP(this.audioCtx);
+    this.dsp.applySettings(this.dspSettings);
     this.gainNode = this.audioCtx.createGain();
     this.analyserNode = this.audioCtx.createAnalyser();
     this.analyserNode.fftSize = 64;
 
     this.gainNode.gain.value = this.muted ? 0 : this.volume;
 
-    source.connect(this.gainNode);
+    source.connect(this.dsp.input);
+    this.dsp.output.connect(this.gainNode);
     this.gainNode.connect(this.analyserNode);
     this.analyserNode.connect(this.audioCtx.destination);
+  }
+
+  public setDSPSettings(settings: AudioDSPSettings): void {
+    this.dspSettings = settings;
+    this.dsp?.applySettings(settings);
   }
 
   public setCallbacks(cb: EngineCallbacks) {

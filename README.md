@@ -71,6 +71,7 @@ spotify-re/
 | 2026-11-29 | Phase 5 | Rebranded UI and assets to **Verve** (`verve-icon.svg`, `manifest.webmanifest`, `#10b981` emerald palette) with a responsive mobile bottom navigation bar (`MobileBottomNav.tsx`). |
 | 2026-11-29 | Phase 5 | Implemented dual-mode **Authentication** (`auth.py`, `useAuthStore.ts`, `AuthModal.tsx`, `supabaseClient.ts`): supports Username/Password, Mobile Number + 6-digit OTP, and Supabase Google OAuth with user-scoped library & playlist isolation. |
 | 2026-11-29 | Phase 5 | Added cloud deployment configs (`backend/Dockerfile`, `backend/.env.example`, `app/vercel.json`, `app/.env.example`) for $0 deployment. |
+| 2026-11-29 | Phase 6 | Built **Verve Spatial Studio DSP Engine** (`SpatialAudioDSP.ts`, `useAudioProfileStore.ts`, `SpatialAudioPanel.tsx`) featuring HRTF 3D elevation panning, Mid/Side stereo widening, synthetic acoustic room ConvolverNode, 5-band parametric EQ, mastering compressor + brickwall limiter, and highest-bitrate stream prioritization. |
 
 ---
 

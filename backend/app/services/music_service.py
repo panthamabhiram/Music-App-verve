@@ -455,7 +455,7 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
 
     def _extract():
         ydl_opts = {
-            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
             "quiet": True,
             "no_warnings": True,
             "skip_download": True,

@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AudioWaveform,
   Check,
   ListMusic,
   Maximize2,
@@ -20,6 +21,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { getAnyTrack } from '../../services/MusicApiService';
+import { useAudioProfileStore } from '../../store/useAudioProfileStore';
 import { useLibraryStore } from '../../store/useLibraryStore';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { useUIStore } from '../../store/useUIStore';
@@ -53,6 +55,7 @@ export const NowPlayingBar: React.FC = () => {
   const toggleRightPanel = useUIStore((s) => s.toggleRightPanel);
   const setFullscreen = useUIStore((s) => s.setFullscreen);
   const showToast = useUIStore((s) => s.showToast);
+  const spatialEnabled = useAudioProfileStore((s) => s.enabled);
 
   const progressRef = useRef<HTMLDivElement>(null);
   const volumeRef = useRef<HTMLDivElement>(null);
@@ -278,6 +281,15 @@ export const NowPlayingBar: React.FC = () => {
 
       {/* Right: Utility & Volume */}
       <div className="hide-on-mobile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
+        <button
+          className={`encore-icon-btn ${rightPanelMode === 'spatial' ? 'active active-dot' : spatialEnabled ? 'active' : ''}`}
+          aria-label="Spatial Audio Studio"
+          title={spatialEnabled ? 'Spatial Atmos 3D DSP (Active)' : 'Spatial Audio Studio'}
+          onClick={() => toggleRightPanel('spatial')}
+        >
+          <AudioWaveform size={17} />
+        </button>
+
         <button
           className={`encore-icon-btn ${rightPanelMode === 'npv' ? 'active active-dot' : ''}`}
           aria-label="Now Playing View"

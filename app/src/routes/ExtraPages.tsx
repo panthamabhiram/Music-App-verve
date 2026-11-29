@@ -5,6 +5,7 @@ import { EntityCard, ShelfCarousel } from '../components/cards/EntityCard';
 import { TracklistGrid } from '../components/tracklist/TracklistGrid';
 import { categoryById, DEMO_ALBUMS, DEMO_TRACKS } from '../data/demoCatalog';
 import { fetchTrackLyrics, getAnyTrack } from '../services/MusicApiService';
+import { SpatialAudioPanel } from '../components/shell/SpatialAudioPanel';
 import { useLibraryStore } from '../store/useLibraryStore';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { useUIStore } from '../store/useUIStore';
@@ -331,6 +332,11 @@ export const PreferencesPage: React.FC = () => {
           >
             Reset
           </button>
+        </div>
+
+        <div style={{ paddingTop: 18, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+          <h2 style={{ fontSize: 22, fontWeight: 800, margin: '0 0 14px' }}>Spatial Audio &amp; Equalizer</h2>
+          <SpatialAudioPanel />
         </div>
       </div>
     </div>
