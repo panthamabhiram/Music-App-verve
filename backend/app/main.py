@@ -1,6 +1,6 @@
 import secrets
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -11,7 +11,14 @@ from pydantic import BaseModel
 from app import auth, db
 from app.services import music_service
 
-app = FastAPI(title="Verve Music Production Backend", version="2.0.0")
+app = FastAPI(title="Verve Music Production Backend", version="2.1.0")
+
+# Persistent keep-alive connection pool for fast audio Range streaming
+stream_client = httpx.AsyncClient(
+    follow_redirects=True,
+    timeout=30.0,
+    limits=httpx.Limits(max_connections=40, max_keepalive_connections=20),
+)
 
 app.add_middleware(
     CORSMiddleware,
@@ -25,6 +32,21 @@ app.add_middleware(
 @app.on_event("startup")
 def on_startup() -> None:
     db.init_db()
+
+
+@app.on_event("shutdown")
+async def on_shutdown() -> None:
+    await stream_client.aclose()
+
+
+class PrefetchBody(BaseModel):
+    videoIds: List[str]
+
+
+@app.post("/api/prefetch")
+async def prefetch_streams(body: PrefetchBody) -> Dict[str, Any]:
+    music_service.schedule_prefetch(body.videoIds)
+    return {"ok": True, "queued": len(body.videoIds[:6])}
 
 
 @app.get("/api/health")
@@ -205,22 +227,19 @@ async def stream_audio(video_id: str, request: Request):
     if range_header:
         req_headers["Range"] = range_header
 
-    client = httpx.AsyncClient(follow_redirects=True, timeout=30.0)
-    upstream_req = client.build_request("GET", info["url"], headers=req_headers)
-    upstream_resp = await client.send(upstream_req, stream=True)
+    upstream_req = stream_client.build_request("GET", info["url"], headers=req_headers)
+    upstream_resp = await stream_client.send(upstream_req, stream=True)
 
     if upstream_resp.status_code in (403, 410):
         await upstream_resp.aclose()
         info = await music_service.resolve_stream_info(video_id, force_refresh=True)
         if not info:
-            await client.aclose()
             raise HTTPException(status_code=502, detail="Failed to refresh audio stream")
-        upstream_req = client.build_request("GET", info["url"], headers=req_headers)
-        upstream_resp = await client.send(upstream_req, stream=True)
+        upstream_req = stream_client.build_request("GET", info["url"], headers=req_headers)
+        upstream_resp = await stream_client.send(upstream_req, stream=True)
 
     if upstream_resp.status_code >= 400:
         await upstream_resp.aclose()
-        await client.aclose()
         raise HTTPException(status_code=502, detail=f"Upstream audio error {upstream_resp.status_code}")
 
     resp_headers: Dict[str, str] = {
@@ -236,11 +255,10 @@ async def stream_audio(video_id: str, request: Request):
 
     async def body_iterator():
         try:
-            async for chunk in upstream_resp.aiter_bytes(chunk_size=65536):
+            async for chunk in upstream_resp.aiter_bytes(chunk_size=131072):
                 yield chunk
         finally:
             await upstream_resp.aclose()
-            await client.aclose()
 
     return StreamingResponse(
         body_iterator(),

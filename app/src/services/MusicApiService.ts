@@ -206,6 +206,19 @@ export async function fetchHomeLiveFeeds(): Promise<HomeLiveFeed> {
 
 const lyricsCache = new Map<string, LyricsLine[]>();
 
+const prefetchedIds = new Set<string>();
+
+export function prefetchStreams(videoIds: string[]): void {
+  const toWarm = videoIds.filter((id) => id && !id.startsWith('trk-') && !prefetchedIds.has(id)).slice(0, 4);
+  if (toWarm.length === 0) return;
+  toWarm.forEach((id) => prefetchedIds.add(id));
+  void fetch('/api/prefetch', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ videoIds: toWarm }),
+  }).catch(() => {});
+}
+
 export async function fetchTrackLyrics(track: TrackObject): Promise<LyricsLine[]> {
   if (track.lyrics && track.lyrics.length > 0) return track.lyrics;
   if (lyricsCache.has(track.id)) return lyricsCache.get(track.id)!;

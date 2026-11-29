@@ -165,11 +165,13 @@ def map_yt_playlist(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-# Simple TTL caches
+# Simple TTL caches & single-flight extraction locks
 _search_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _home_cache: Optional[Tuple[float, Dict[str, Any]]] = None
 _stream_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_stream_locks: Dict[str, asyncio.Lock] = {}
 _lyrics_cache: Dict[str, List[Dict[str, Any]]] = {}
+_extract_sem = asyncio.Semaphore(4)
 
 
 async def search_all(query: str) -> Dict[str, Any]:
@@ -199,6 +201,8 @@ async def search_all(query: str) -> Dict[str, Any]:
         "playlists": playlists,
     }
     _search_cache[key] = (now, payload)
+    # Pre-warm top 4 search results in background for near-instant Play
+    schedule_prefetch([t["id"] for t in tracks[:4]])
     return payload
 
 
@@ -231,6 +235,8 @@ async def get_home_feeds() -> Dict[str, Any]:
         "featuredPlaylists": featured_playlists,
     }
     _home_cache = (now, payload)
+    # Pre-warm first few Telugu & Global tracks in background
+    schedule_prefetch([t["id"] for t in payload["teluguLatest"][:3]] + [t["id"] for t in payload["globalHits"][:2]])
     return payload
 
 
@@ -453,26 +459,49 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
         if now - ts < 5400:  # 90-min TTL
             return cached
 
-    def _extract():
-        ydl_opts = {
-            "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-        }
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-            return {
-                "url": info["url"],
-                "ext": info.get("ext", "m4a"),
-                "duration": info.get("duration", 0),
-                "filesize": info.get("filesize") or info.get("filesize_approx") or 0,
-                "headers": info.get("http_headers") or {},
-            }
+    lock = _stream_locks.setdefault(video_id, asyncio.Lock())
+    async with lock:
+        # Re-check cache after acquiring single-flight lock
+        now = time.time()
+        if not force_refresh and video_id in _stream_cache:
+            ts, cached = _stream_cache[video_id]
+            if now - ts < 5400:
+                return cached
 
-    try:
-        data = await asyncio.to_thread(_extract)
-        _stream_cache[video_id] = (now, data)
-        return data
-    except Exception:
-        return None
+        def _extract():
+            ydl_opts = {
+                "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
+                "quiet": True,
+                "no_warnings": True,
+                "skip_download": True,
+                "noplaylist": True,
+                "youtube_include_dash_manifest": False,
+                "youtube_include_hls_manifest": False,
+            }
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+                return {
+                    "url": info["url"],
+                    "ext": info.get("ext", "m4a"),
+                    "duration": info.get("duration", 0),
+                    "filesize": info.get("filesize") or info.get("filesize_approx") or 0,
+                    "headers": info.get("http_headers") or {},
+                }
+
+        try:
+            async with _extract_sem:
+                data = await asyncio.to_thread(_extract)
+            _stream_cache[video_id] = (time.time(), data)
+            return data
+        except Exception:
+            return None
+
+
+def schedule_prefetch(video_ids: List[str]) -> None:
+    async def _worker(vid: str):
+        if vid and not vid.startswith("trk-"):
+            await resolve_stream_info(vid)
+
+    for vid in video_ids[:6]:
+        if vid and vid not in _stream_cache:
+            asyncio.create_task(_worker(vid))

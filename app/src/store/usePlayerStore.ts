@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { DEMO_TRACKS } from '../data/demoCatalog';
 import { localAudioEngine } from '../services/LocalAudioEngine';
-import { getAnyTrack } from '../services/MusicApiService';
+import { getAnyTrack, prefetchStreams } from '../services/MusicApiService';
 import { RepeatMode } from '../types/spotify';
 
 interface PlayerState {
@@ -111,6 +111,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
 
       void localAudioEngine.loadAndPlay(track);
+      prefetchStreams([...state.explicitQueue.slice(0, 2), ...nextContextQueue.slice(0, 2)]);
     },
 
     playContext: (trackIds, contextUri, contextName, forceShuffle) => {
@@ -137,6 +138,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
 
       void localAudioEngine.loadAndPlay(track);
+      prefetchStreams(rest.slice(0, 3));
     },
 
     togglePlay: () => {
@@ -179,6 +181,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           durationMs: track.duration_ms,
         });
         void localAudioEngine.loadAndPlay(track);
+        prefetchStreams([...restExplicit.slice(0, 2), ...contextQueue.slice(0, 2)]);
         return;
       }
 
@@ -194,6 +197,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           durationMs: track.duration_ms,
         });
         void localAudioEngine.loadAndPlay(track);
+        prefetchStreams(restContext.slice(0, 2));
         return;
       }
 
