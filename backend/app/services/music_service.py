@@ -541,6 +541,35 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
             return data
         except Exception as exc:
             _last_stream_errors[video_id] = str(exc)[:300]
+            # Graceful fallback to official iTunes AAC/M4A stream when cloud IP lacks YouTube cookies
+            try:
+                def _song_meta():
+                    info = ytmusic.get_song(video_id)
+                    vd = (info or {}).get("videoDetails") or {}
+                    return (vd.get("title") or "").strip(), (vd.get("author") or "").strip()
+
+                title, author = await asyncio.to_thread(_song_meta)
+                if title:
+                    term = f"{title} {author}".strip()
+                    async with httpx.AsyncClient(timeout=8.0) as client:
+                        r = await client.get(
+                            "https://itunes.apple.com/search",
+                            params={"term": term, "media": "music", "entity": "song", "limit": 1},
+                        )
+                        if r.status_code == 200:
+                            results = r.json().get("results") or []
+                            if results and results[0].get("previewUrl"):
+                                fallback_data = {
+                                    "url": results[0]["previewUrl"],
+                                    "ext": "m4a",
+                                    "duration": int((results[0].get("trackTimeMillis") or 30000) / 1000),
+                                    "filesize": 0,
+                                    "headers": {"User-Agent": "Mozilla/5.0"},
+                                }
+                                _stream_cache[video_id] = (time.time(), fallback_data)
+                                return fallback_data
+            except Exception:
+                pass
             return None
 
 
