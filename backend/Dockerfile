@@ -2,12 +2,16 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg nodejs && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
+
+# Ensure non-root UID 1000 (Hugging Face Spaces) can write SQLite DB & temp files
+RUN useradd -m -u 1000 user && chown -R user:user /app
+USER user
 
 # Works for both Hugging Face Spaces (7860) and Render ($PORT)
 ENV PORT=7860

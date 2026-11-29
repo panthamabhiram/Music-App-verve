@@ -469,6 +469,10 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
                 return cached
 
         def _extract():
+            import base64
+            import os
+            import tempfile
+
             ydl_opts = {
                 "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
                 "quiet": True,
@@ -478,6 +482,24 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
                 "youtube_include_dash_manifest": False,
                 "youtube_include_hls_manifest": False,
             }
+            yt_cookies = os.getenv("YT_COOKIES", "").strip()
+            if yt_cookies:
+                cookie_file = os.path.join(tempfile.gettempdir(), "yt_cookies.txt")
+                if os.path.exists(yt_cookies):
+                    cookie_file = yt_cookies
+                else:
+                    try:
+                        decoded = base64.b64decode(yt_cookies).decode("utf-8")
+                        if "# Netscape" in decoded or "\t" in decoded:
+                            with open(cookie_file, "w", encoding="utf-8") as cf:
+                                cf.write(decoded)
+                        else:
+                            with open(cookie_file, "w", encoding="utf-8") as cf:
+                                cf.write(yt_cookies)
+                    except Exception:
+                        with open(cookie_file, "w", encoding="utf-8") as cf:
+                            cf.write(yt_cookies)
+                ydl_opts["cookiefile"] = cookie_file
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
                 return {

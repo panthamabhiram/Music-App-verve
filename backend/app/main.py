@@ -22,11 +22,21 @@ stream_client = httpx.AsyncClient(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "https://music-app-verve-964u.vercel.app",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "*",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/")
+async def root_health() -> Dict[str, Any]:
+    return {"status": "ok", "service": "Verve Music Backend", "version": "2.1.0"}
 
 
 @app.on_event("startup")
