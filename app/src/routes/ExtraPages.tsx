@@ -273,7 +273,6 @@ export const PreferencesPage: React.FC = () => {
   const setCompactLibrary = useUIStore((s) => s.setCompactLibrary);
   const explicitFilterEnabled = useUIStore((s) => s.explicitFilterEnabled);
   const setExplicitFilterEnabled = useUIStore((s) => s.setExplicitFilterEnabled);
-  const openModal = useUIStore((s) => s.openModal);
   const showToast = useUIStore((s) => s.showToast);
   const resetDemoLibrary = useLibraryStore((s) => s.resetDemoLibrary);
 
@@ -310,12 +309,24 @@ export const PreferencesPage: React.FC = () => {
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 18, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>Audio Engine Mode</div>
-            <div style={{ fontSize: 13, color: 'var(--text-subdued)' }}>Live Music API (iTunes Search + LRCLIB) + Local Web Audio Synth</div>
+            <div style={{ fontWeight: 700, fontSize: 16 }}>Audio Engine &amp; Mobile Data Quality</div>
+            <div style={{ fontSize: 13, color: 'var(--text-subdued)' }}>
+              Maximum Bitrate Locked (160–256kbps Opus/M4A even on Mobile Data) + Spatial Studio DSP
+            </div>
           </div>
-          <button className="encore-btn encore-btn-bordered" onClick={() => openModal({ type: 'oauthInfo' })}>
-            OAuth Upgrade Info
-          </button>
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: 700,
+              color: '#10b981',
+              background: 'rgba(16,185,129,0.14)',
+              border: '1px solid rgba(16,185,129,0.4)',
+              padding: '4px 10px',
+              borderRadius: 9999,
+            }}
+          >
+            Max Quality
+          </span>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

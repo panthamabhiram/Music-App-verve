@@ -65,7 +65,7 @@ button:disabled {
   top: 12px;
 }
 
-/* Root CSS Grid Shell */
+/* Root CSS Grid Shell — matching Spotify's 8px panel gap & smooth GPU compositing */
 .spotify-shell {
   display: grid;
   width: 100vw;
@@ -78,7 +78,7 @@ button:disabled {
     'left-sidebar main-view right-sidebar'
     'now-playing-bar now-playing-bar now-playing-bar';
   grid-template-columns: var(--left-sidebar-width) minmax(0, 1fr) auto;
-  grid-template-rows: 48px minmax(0, 1fr) var(--now-playing-bar-height);
+  grid-template-rows: var(--global-nav-height) minmax(0, 1fr) var(--now-playing-bar-height);
 }
 
 /* Global Nav Bar */
@@ -88,9 +88,12 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 48px;
-  padding: 0 8px;
-  background-color: var(--background-press);
+  height: var(--global-nav-height);
+  padding: 0 14px;
+  background: linear-gradient(180deg, rgba(18, 20, 24, 0.94) 0%, rgba(9, 9, 11, 0.9) 100%);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
   z-index: 10;
 }
 
@@ -167,18 +170,20 @@ button:disabled {
   display: flex;
   align-items: center;
   background-color: var(--background-highlight);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 500px;
-  transition: background-color 220ms ease-in, box-shadow 220ms ease-in;
+  transition: background-color 220ms var(--encore-productive), box-shadow 220ms var(--encore-productive), border-color 220ms var(--encore-productive);
 }
 
 .search-pill-wrap:hover {
-  background-color: var(--background-elevated-highlight);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  background-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
 }
 
 .search-pill-wrap:focus-within {
-  background-color: var(--background-elevated-highlight);
-  box-shadow: inset 0 0 0 2px var(--text-base);
+  background-color: rgba(34, 37, 42, 0.95);
+  border-color: rgba(16, 185, 129, 0.85);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .search-pill-icon {
@@ -242,8 +247,9 @@ button:disabled {
 
 /* Panels */
 .panel-surface {
-  background-color: var(--background-base);
-  border-radius: var(--encore-corner-radius-larger-2);
+  background: linear-gradient(180deg, #16181c 0%, #101114 100%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -294,10 +300,14 @@ button:disabled {
   left: 0;
 }
 
-/* Scrollbars (OverlayScrollbars look) */
+/* Scrollbars (OverlayScrollbars look + silky momentum scrolling) */
 .spotify-scroll {
   overflow-y: auto;
   overflow-x: hidden;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  contain: layout style;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
@@ -539,17 +549,24 @@ button:disabled {
   width: 196px;
   min-width: 196px;
   padding: 12px;
-  border-radius: var(--encore-corner-radius-larger);
+  border-radius: 10px;
+  border: 1px solid transparent;
   display: flex;
   flex-direction: column;
   gap: 8px;
   cursor: pointer;
-  transition: background-color 200ms var(--encore-productive);
+  will-change: transform;
+  transform: translateZ(0);
+  transition: background-color 220ms cubic-bezier(0.3, 0, 0, 1),
+    border-color 220ms ease,
+    transform 220ms cubic-bezier(0.3, 0, 0, 1);
   position: relative;
 }
 
 .entity-card:hover {
-  background-color: var(--background-highlight);
+  background-color: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.08);
+  transform: translateY(-2px);
 }
 
 .entity-card-art-wrap {
@@ -562,8 +579,8 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: var(--encore-corner-radius-larger);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  border-radius: 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
 }
 
 .entity-card-art.round {
@@ -582,7 +599,7 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--encore-card-play-shadow);
+  box-shadow: 0 8px 22px rgba(16, 185, 129, 0.42);
   opacity: 0;
   transform: translateY(8px);
   transition: opacity 220ms var(--encore-productive-decelerate),
@@ -741,9 +758,13 @@ button:disabled {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 42%) minmax(0, 1fr);
   align-items: center;
   column-gap: 12px;
-  padding: 0 12px;
-  background-color: var(--npb-background);
-  border-radius: var(--encore-corner-radius-larger-2);
+  padding: 0 14px;
+  background: rgba(16, 18, 22, 0.9);
+  backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  transition: background 500ms ease;
 }
 
 /* Progress & Volume Sliders */
@@ -835,29 +856,45 @@ button:disabled {
 .context-menu {
   position: fixed;
   width: 240px;
-  background-color: var(--menu-surface);
-  border-radius: var(--encore-corner-radius-base);
-  padding: 4px;
-  box-shadow: var(--encore-tooltip-shadow);
+  background: rgba(24, 26, 31, 0.94);
+  backdrop-filter: blur(22px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  padding: 6px;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6);
   z-index: 1060;
+  animation: menuPop 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes menuPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
 .context-menu-item {
   width: 100%;
-  height: 40px;
+  height: 38px;
   padding: 8px 12px;
-  border-radius: 2px;
+  border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 14px;
+  font-size: 13.5px;
+  font-weight: 500;
   color: rgba(255, 255, 255, 0.9);
   text-align: left;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .context-menu-item:hover {
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: rgba(16, 185, 129, 0.16);
   color: #ffffff;
 }
 
@@ -956,8 +993,10 @@ button:disabled {
     grid-area: mobile-nav;
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    background-color: #09090b;
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(12, 14, 18, 0.92);
+    backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
     height: 56px;
     align-items: center;
   }
@@ -970,10 +1009,21 @@ button:disabled {
     font-size: 11px;
     color: var(--text-subdued);
     height: 100%;
+    position: relative;
+    transition: color 150ms ease;
   }
   .mobile-nav-item.active {
-    color: #10b981;
+    color: #34d399;
     font-weight: 700;
+  }
+  .mobile-nav-item.active::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    width: 24px;
+    height: 3px;
+    border-radius: 9999px;
+    background-color: #10b981;
   }
   .now-playing-bar {
     grid-template-columns: minmax(0, 1fr) auto;

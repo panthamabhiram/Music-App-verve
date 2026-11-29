@@ -316,9 +316,11 @@ export const LeftSidebar: React.FC = () => {
                 alignItems: 'center',
                 gap: 12,
                 padding: compactLibrary ? '6px 8px' : '8px',
-                borderRadius: 6,
-                backgroundColor: isRouteActive ? 'var(--background-tinted-base)' : 'transparent',
+                borderRadius: 8,
+                backgroundColor: isRouteActive ? 'rgba(16, 185, 129, 0.14)' : 'transparent',
+                borderLeft: isRouteActive ? '3px solid #10b981' : '3px solid transparent',
                 textAlign: 'left',
+                transition: 'background-color 140ms ease',
               }}
               onMouseEnter={(e) => {
                 if (!isRouteActive) e.currentTarget.style.backgroundColor = 'var(--background-highlight)';

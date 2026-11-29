@@ -82,7 +82,17 @@ export const NowPlayingBar: React.FC = () => {
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
 
   return (
-    <footer className="now-playing-bar" data-testid="now-playing-bar">
+    <footer
+      className="now-playing-bar"
+      data-testid="now-playing-bar"
+      style={
+        track
+          ? {
+              background: `linear-gradient(90deg, ${track.accentColor}30 0%, rgba(15, 17, 21, 0.94) 48%, rgba(12, 13, 16, 0.96) 100%)`,
+            }
+          : undefined
+      }
+    >
       {/* Left: Track Info */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
         {track && (
