@@ -226,8 +226,8 @@ async def track_lyrics(video_id: str, title: str = "", artist: str = "") -> Dict
 
 
 @app.get("/api/stream/{video_id}")
-async def stream_audio(video_id: str, request: Request, title: str = "", artist: str = ""):
-    info = await music_service.resolve_stream_info(video_id, title=title, artist=artist)
+async def stream_audio(video_id: str, request: Request, title: str = "", artist: str = "", quality: str = "auto"):
+    info = await music_service.resolve_stream_info(video_id, title=title, artist=artist, quality=quality)
     if not info:
         err = music_service.get_last_stream_error(video_id)
         raise HTTPException(status_code=404, detail=f"Audio stream unavailable: {err}" if err else "Audio stream unavailable")
@@ -244,7 +244,7 @@ async def stream_audio(video_id: str, request: Request, title: str = "", artist:
 
     if upstream_resp.status_code in (403, 410):
         await upstream_resp.aclose()
-        info = await music_service.resolve_stream_info(video_id, force_refresh=True, title=title, artist=artist)
+        info = await music_service.resolve_stream_info(video_id, force_refresh=True, title=title, artist=artist, quality=quality)
         if not info:
             raise HTTPException(status_code=502, detail="Failed to refresh audio stream")
         upstream_req = stream_client.build_request("GET", info["url"], headers=req_headers)

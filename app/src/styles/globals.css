@@ -1038,14 +1038,23 @@ button:disabled {
     gap: 4px;
   }
   .left-sidebar,
-  .right-sidebar,
+  .right-sidebar.collapsed,
   .hide-on-mobile {
     display: none !important;
+  }
+  .right-sidebar:not(.collapsed) {
+    position: fixed;
+    top: 56px;
+    left: 6px;
+    right: 6px;
+    bottom: 130px;
+    width: auto !important;
+    z-index: 45;
   }
   .mobile-bottom-nav {
     grid-area: mobile-nav;
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     background: rgba(12, 14, 18, 0.92);
     backdrop-filter: blur(20px);
     border: 1px solid rgba(255, 255, 255, 0.08);

@@ -499,7 +499,7 @@ def _decrypt_saavn_url(enc_url: str) -> str:
         return ""
 
 
-async def _resolve_jiosaavn(title: str, artist: str) -> Optional[Dict[str, Any]]:
+async def _resolve_jiosaavn(title: str, artist: str, quality: str = "auto") -> Optional[Dict[str, Any]]:
     clean_title = _clean_song_title(title)
     clean_artist = _clean_artist_name(artist)
     queries = []
@@ -510,6 +510,15 @@ async def _resolve_jiosaavn(title: str, artist: str) -> Optional[Dict[str, Any]]
         return None
 
     title_words = {w for w in re.findall(r"[a-z0-9]+", clean_title.lower()) if len(w) >= 2}
+    if quality == "normal":
+        saavn_tiers = ("96kbps", "160kbps", "48kbps")
+        saavn_suffixes = ("_96.", "_160.", "")
+    elif quality == "high":
+        saavn_tiers = ("160kbps", "96kbps", "320kbps")
+        saavn_suffixes = ("_160.", "_96.", "_320.")
+    else:
+        saavn_tiers = ("320kbps", "160kbps", "96kbps")
+        saavn_suffixes = ("_320.", "_160.", "")
 
     async with httpx.AsyncClient(timeout=5.5, follow_redirects=True) as client:
         # 1. Try Cloudflare-fronted Saavn API first (works cleanly from Render US without India geo-blocking)
@@ -535,7 +544,7 @@ async def _resolve_jiosaavn(title: str, artist: str) -> Optional[Dict[str, Any]]
                         cand_words = set(re.findall(r"[a-z0-9]+", html.unescape(best.get("name") or "").lower()))
                         if len(title_words & cand_words) >= min_req:
                             downloads = best.get("downloadUrl") or []
-                            for pref in ("320kbps", "160kbps", "96kbps"):
+                            for pref in saavn_tiers:
                                 hit = next((d.get("url") for d in downloads if d.get("quality") == pref and d.get("url")), None)
                                 if hit:
                                     return {
@@ -584,7 +593,7 @@ async def _resolve_jiosaavn(title: str, artist: str) -> Optional[Dict[str, Any]]
                 candidates: List[str] = []
                 if base_url:
                     if "_96." in base_url:
-                        candidates.extend([base_url.replace("_96.", "_320."), base_url.replace("_96.", "_160."), base_url])
+                        candidates.extend([base_url.replace("_96.", s) if s else base_url for s in saavn_suffixes])
                     else:
                         candidates.append(base_url)
                 if best.get("media_preview_url"):
@@ -643,19 +652,20 @@ async def _resolve_itunes(title: str, artist: str) -> Optional[Dict[str, Any]]:
 
 
 async def resolve_stream_info(
-    video_id: str, force_refresh: bool = False, title: str = "", artist: str = ""
+    video_id: str, force_refresh: bool = False, title: str = "", artist: str = "", quality: str = "auto"
 ) -> Optional[Dict[str, Any]]:
+    cache_key = f"{video_id}:{quality}"
     now = time.time()
-    if not force_refresh and video_id in _stream_cache:
-        ts, cached = _stream_cache[video_id]
+    if not force_refresh and cache_key in _stream_cache:
+        ts, cached = _stream_cache[cache_key]
         if now - ts < 5400:  # 90-min TTL
             return cached
 
-    lock = _stream_locks.setdefault(video_id, asyncio.Lock())
+    lock = _stream_locks.setdefault(cache_key, asyncio.Lock())
     async with lock:
         now = time.time()
-        if not force_refresh and video_id in _stream_cache:
-            ts, cached = _stream_cache[video_id]
+        if not force_refresh and cache_key in _stream_cache:
+            ts, cached = _stream_cache[cache_key]
             if now - ts < 5400:
                 return cached
 
@@ -664,9 +674,16 @@ async def resolve_stream_info(
         enable_ytdlp = bool(yt_cookies) or os.getenv("VERVE_ENABLE_YTDLP") == "1" or not is_cloud
 
         if enable_ytdlp:
+            fmt = (
+                "bestaudio[abr<=112]/bestaudio/best"
+                if quality == "normal"
+                else "bestaudio[abr<=192]/bestaudio/best"
+                if quality == "high"
+                else "bestaudio[ext=flac]/bestaudio[ext=alac]/bestaudio[abr>=256]/bestaudio[ext=m4a]/bestaudio/best"
+            )
             def _extract_yt():
                 base_opts: Dict[str, Any] = {
-                    "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
+                    "format": fmt,
                     "quiet": True,
                     "no_warnings": True,
                     "skip_download": True,
@@ -706,7 +723,7 @@ async def resolve_stream_info(
                 async with _extract_sem:
                     data = await asyncio.to_thread(_extract_yt)
                 _last_stream_errors.pop(video_id, None)
-                _stream_cache[video_id] = (time.time(), data)
+                _stream_cache[cache_key] = (time.time(), data)
                 return data
             except Exception as exc:
                 _last_stream_errors[video_id] = str(exc)[:300]
@@ -725,16 +742,16 @@ async def resolve_stream_info(
                 pass
 
         if track_title:
-            saavn_data = await _resolve_jiosaavn(track_title, track_artist)
+            saavn_data = await _resolve_jiosaavn(track_title, track_artist, quality=quality)
             if saavn_data:
                 _last_stream_errors.pop(video_id, None)
-                _stream_cache[video_id] = (time.time(), saavn_data)
+                _stream_cache[cache_key] = (time.time(), saavn_data)
                 return saavn_data
 
             itunes_data = await _resolve_itunes(track_title, track_artist)
             if itunes_data:
                 _last_stream_errors.pop(video_id, None)
-                _stream_cache[video_id] = (time.time(), itunes_data)
+                _stream_cache[cache_key] = (time.time(), itunes_data)
                 return itunes_data
 
         return None
