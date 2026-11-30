@@ -225,8 +225,8 @@ async def track_lyrics(video_id: str, title: str = "", artist: str = "") -> Dict
 
 
 @app.get("/api/stream/{video_id}")
-async def stream_audio(video_id: str, request: Request):
-    info = await music_service.resolve_stream_info(video_id)
+async def stream_audio(video_id: str, request: Request, title: str = "", artist: str = ""):
+    info = await music_service.resolve_stream_info(video_id, title=title, artist=artist)
     if not info:
         err = music_service.get_last_stream_error(video_id)
         raise HTTPException(status_code=404, detail=f"Audio stream unavailable: {err}" if err else "Audio stream unavailable")
@@ -243,7 +243,7 @@ async def stream_audio(video_id: str, request: Request):
 
     if upstream_resp.status_code in (403, 410):
         await upstream_resp.aclose()
-        info = await music_service.resolve_stream_info(video_id, force_refresh=True)
+        info = await music_service.resolve_stream_info(video_id, force_refresh=True, title=title, artist=artist)
         if not info:
             raise HTTPException(status_code=502, detail="Failed to refresh audio stream")
         upstream_req = stream_client.build_request("GET", info["url"], headers=req_headers)
@@ -256,13 +256,15 @@ async def stream_audio(video_id: str, request: Request):
     resp_headers: Dict[str, str] = {
         "Accept-Ranges": "bytes",
         "Cache-Control": "public, max-age=3600",
+        "Access-Control-Allow-Origin": "*",
     }
     for h in ("content-type", "content-length", "content-range"):
         val = upstream_resp.headers.get(h)
         if val:
             resp_headers[h.title()] = val
-    if "Content-Type" not in resp_headers:
-        resp_headers["Content-Type"] = "audio/mp4" if info["ext"] == "m4a" else "audio/webm"
+    raw_ct = (resp_headers.get("Content-Type") or "").lower()
+    if not raw_ct or raw_ct.startswith("audio/x-m4p") or raw_ct == "application/octet-stream":
+        resp_headers["Content-Type"] = "audio/mp4" if info["ext"] in ("m4a", "mp4") else "audio/webm"
 
     async def body_iterator():
         try:

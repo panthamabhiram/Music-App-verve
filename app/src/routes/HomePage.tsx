@@ -55,13 +55,14 @@ export const HomePage: React.FC = () => {
   return (
     <div
       style={{
-        background: `linear-gradient(180deg, ${heroTint}55 0%, var(--background-base) 320px)`,
+        background: `linear-gradient(180deg, ${heroTint}38 0%, transparent 320px)`,
         transition: 'background 500ms ease',
         paddingBottom: 48,
       }}
     >
       {/* Top Filter Chips */}
       <div
+        className="glass-sticky-bar"
         style={{
           display: 'flex',
           gap: 8,
@@ -69,8 +70,6 @@ export const HomePage: React.FC = () => {
           position: 'sticky',
           top: 0,
           zIndex: 5,
-          backgroundColor: 'rgba(18,18,18,0.85)',
-          backdropFilter: 'blur(12px)',
           overflowX: 'auto',
         }}
       >
@@ -100,24 +99,13 @@ export const HomePage: React.FC = () => {
             return (
               <div
                 key={pl.id}
+                className="quick-glass-card"
                 onClick={() => navigate(`/playlist/${pl.id}`)}
                 onMouseEnter={() => setHeroTint(pl.accentColor)}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') navigate(`/playlist/${pl.id}`);
-                }}
-                style={{
-                  height: 56,
-                  borderRadius: 4,
-                  backgroundColor: 'rgba(255,255,255,0.08)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  overflow: 'hidden',
-                  cursor: 'pointer',
-                  paddingRight: 12,
-                  transition: 'background-color 180ms ease',
                 }}
               >
                 <img src={pl.images[0]?.url} alt="" style={{ width: 56, height: 56, objectFit: 'cover', flexShrink: 0 }} />

@@ -1,5 +1,9 @@
 import asyncio
+import base64
+import html
+import os
 import re
+import tempfile
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -459,7 +463,151 @@ def get_last_stream_error(video_id: str) -> str:
     return _last_stream_errors.get(video_id, "")
 
 
-async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Optional[Dict[str, Any]]:
+def _clean_song_title(raw: str) -> str:
+    text = html.unescape(raw or "")
+    text = re.sub(r"\s*[\(\[][^)\]]*(?:from|feat\.?|ft\.?|version|OST|soundtrack|special|remix|reprise|video|audio|lyrical)[^)\]]*[\)\]]", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*[\(\[].*?[\)\]]", " ", text)
+    text = re.sub(r"[-|]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _clean_artist_name(raw: str) -> str:
+    text = html.unescape(raw or "")
+    first = re.split(r"[,&/]", text)[0]
+    return re.sub(r"\s+", " ", first).strip()
+
+
+def _decrypt_saavn_url(enc_url: str) -> str:
+    if not enc_url:
+        return ""
+    try:
+        try:
+            from cryptography.hazmat.decrepit.ciphers import algorithms
+        except ImportError:
+            from cryptography.hazmat.primitives.ciphers import algorithms  # type: ignore
+        from cryptography.hazmat.primitives import padding
+        from cryptography.hazmat.primitives.ciphers import Cipher, modes
+
+        raw = base64.b64decode(enc_url)
+        cipher = Cipher(algorithms.TripleDES(b"38346591" * 3), modes.ECB())
+        dec_ctx = cipher.decryptor()
+        dec = dec_ctx.update(raw) + dec_ctx.finalize()
+        unpadder = padding.PKCS7(64).unpadder()
+        plain = (unpadder.update(dec) + unpadder.finalize()).decode("utf-8")
+        return plain.replace("http://", "https://")
+    except Exception:
+        return ""
+
+
+async def _resolve_jiosaavn(title: str, artist: str) -> Optional[Dict[str, Any]]:
+    clean_title = _clean_song_title(title)
+    clean_artist = _clean_artist_name(artist)
+    queries = []
+    for q in (f"{clean_title} {clean_artist}".strip(), clean_title):
+        if q and q not in queries:
+            queries.append(q)
+    if not queries:
+        return None
+
+    title_words = {w for w in re.findall(r"[a-z0-9]+", clean_title.lower()) if len(w) >= 2}
+
+    async with httpx.AsyncClient(timeout=5.5, follow_redirects=True) as client:
+        for q in queries:
+            try:
+                r = await client.get(
+                    "https://www.jiosaavn.com/api.php",
+                    params={
+                        "__call": "search.getResults",
+                        "_format": "json",
+                        "_marker": "0",
+                        "cc": "in",
+                        "n": "5",
+                        "q": q,
+                    },
+                )
+                if r.status_code != 200:
+                    continue
+                results = r.json().get("results") or []
+                if not results:
+                    continue
+
+                def _score(item: Dict[str, Any]) -> int:
+                    cand = html.unescape(item.get("song") or "").lower()
+                    cand_words = set(re.findall(r"[a-z0-9]+", cand))
+                    overlap = len(title_words & cand_words)
+                    exact = 5 if cand == clean_title.lower() else 0
+                    return overlap * 2 + exact
+
+                ranked = sorted(results, key=_score, reverse=True)
+                best = ranked[0]
+                if title_words and _score(best) == 0:
+                    continue
+
+                base_url = _decrypt_saavn_url(best.get("encrypted_media_url") or "")
+                candidates: List[str] = []
+                if base_url:
+                    if "_96." in base_url:
+                        candidates.extend([base_url.replace("_96.", "_320."), base_url.replace("_96.", "_160."), base_url])
+                    else:
+                        candidates.append(base_url)
+                if best.get("media_preview_url"):
+                    candidates.append(str(best["media_preview_url"]).replace("http://", "https://"))
+
+                for cand_url in candidates:
+                    try:
+                        head = await client.head(cand_url, timeout=3.5)
+                        if head.status_code == 200:
+                            return {
+                                "url": cand_url,
+                                "ext": "mp4",
+                                "duration": int(best.get("duration") or 180),
+                                "filesize": int(head.headers.get("content-length") or 0),
+                                "headers": {"User-Agent": "Mozilla/5.0"},
+                            }
+                    except Exception:
+                        continue
+            except Exception:
+                continue
+    return None
+
+
+async def _resolve_itunes(title: str, artist: str) -> Optional[Dict[str, Any]]:
+    clean_title = _clean_song_title(title)
+    clean_artist = _clean_artist_name(artist)
+    queries = []
+    for q in (f"{title} {clean_artist}".strip(), f"{clean_title} {clean_artist}".strip(), clean_title):
+        if q and q not in queries:
+            queries.append(q)
+    if not queries:
+        return None
+
+    async with httpx.AsyncClient(timeout=4.5) as client:
+        for country in ("IN", "US"):
+            for term in queries:
+                try:
+                    r = await client.get(
+                        "https://itunes.apple.com/search",
+                        params={"term": term, "country": country, "media": "music", "entity": "song", "limit": "1"},
+                    )
+                    if r.status_code != 200:
+                        continue
+                    results = r.json().get("results") or []
+                    if results and results[0].get("previewUrl"):
+                        return {
+                            "url": results[0]["previewUrl"],
+                            "ext": "m4a",
+                            "duration": int((results[0].get("trackTimeMillis") or 30000) / 1000),
+                            "filesize": 0,
+                            "headers": {"User-Agent": "Mozilla/5.0"},
+                        }
+                except Exception:
+                    continue
+    return None
+
+
+async def resolve_stream_info(
+    video_id: str, force_refresh: bool = False, title: str = "", artist: str = ""
+) -> Optional[Dict[str, Any]]:
     now = time.time()
     if not force_refresh and video_id in _stream_cache:
         ts, cached = _stream_cache[video_id]
@@ -468,116 +616,102 @@ async def resolve_stream_info(video_id: str, force_refresh: bool = False) -> Opt
 
     lock = _stream_locks.setdefault(video_id, asyncio.Lock())
     async with lock:
-        # Re-check cache after acquiring single-flight lock
         now = time.time()
         if not force_refresh and video_id in _stream_cache:
             ts, cached = _stream_cache[video_id]
             if now - ts < 5400:
                 return cached
 
-        def _extract():
-            import base64
-            import os
-            import tempfile
+        yt_cookies = os.getenv("YT_COOKIES", "").strip()
+        is_render = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"))
+        enable_ytdlp = bool(yt_cookies) or os.getenv("VERVE_ENABLE_YTDLP") == "1" or not is_render
 
-            base_opts: Dict[str, Any] = {
-                "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
-                "quiet": True,
-                "no_warnings": True,
-                "skip_download": True,
-                "noplaylist": True,
-                "youtube_include_dash_manifest": False,
-                "youtube_include_hls_manifest": False,
-            }
-            yt_cookies = os.getenv("YT_COOKIES", "").strip()
-            if yt_cookies:
-                cookie_file = os.path.join(tempfile.gettempdir(), "yt_cookies.txt")
-                if os.path.exists(yt_cookies):
-                    cookie_file = yt_cookies
-                else:
-                    try:
-                        decoded = base64.b64decode(yt_cookies).decode("utf-8")
-                        if "# Netscape" in decoded or "\t" in decoded:
+        if enable_ytdlp:
+            def _extract_yt():
+                base_opts: Dict[str, Any] = {
+                    "format": "bestaudio[ext=m4a][abr>=128]/bestaudio[abr>=160]/bestaudio[ext=m4a]/bestaudio/best",
+                    "quiet": True,
+                    "no_warnings": True,
+                    "skip_download": True,
+                    "noplaylist": True,
+                    "socket_timeout": 5,
+                    "youtube_include_dash_manifest": False,
+                    "youtube_include_hls_manifest": False,
+                }
+                if yt_cookies:
+                    cookie_file = os.path.join(tempfile.gettempdir(), "yt_cookies.txt")
+                    if os.path.exists(yt_cookies):
+                        cookie_file = yt_cookies
+                    else:
+                        try:
+                            decoded = base64.b64decode(yt_cookies).decode("utf-8")
                             with open(cookie_file, "w", encoding="utf-8") as cf:
-                                cf.write(decoded)
-                        else:
+                                cf.write(decoded if ("# Netscape" in decoded or "\t" in decoded) else yt_cookies)
+                        except Exception:
                             with open(cookie_file, "w", encoding="utf-8") as cf:
                                 cf.write(yt_cookies)
-                    except Exception:
-                        with open(cookie_file, "w", encoding="utf-8") as cf:
-                            cf.write(yt_cookies)
-                base_opts["cookiefile"] = cookie_file
+                    base_opts["cookiefile"] = cookie_file
 
-            client_attempts = [
-                ["android_vr"],
-                ["tv_embedded", "ios"],
-                None,
-            ]
-            last_err = ""
-            for clients in client_attempts:
-                opts = dict(base_opts)
-                if clients:
-                    opts["extractor_args"] = {"youtube": {"player_client": clients}}
-                try:
-                    with yt_dlp.YoutubeDL(opts) as ydl:
-                        info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
-                        if info and info.get("url"):
-                            return {
-                                "url": info["url"],
-                                "ext": info.get("ext", "m4a"),
-                                "duration": info.get("duration", 0),
-                                "filesize": info.get("filesize") or info.get("filesize_approx") or 0,
-                                "headers": info.get("http_headers") or {},
-                            }
-                except Exception as exc:
-                    last_err = str(exc)
-            raise RuntimeError(last_err or "yt-dlp returned no stream url")
+                base_opts["extractor_args"] = {"youtube": {"player_client": ["android_vr"]}}
+                with yt_dlp.YoutubeDL(base_opts) as ydl:
+                    info = ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
+                    if info and info.get("url"):
+                        return {
+                            "url": info["url"],
+                            "ext": info.get("ext", "m4a"),
+                            "duration": info.get("duration", 0),
+                            "filesize": info.get("filesize") or info.get("filesize_approx") or 0,
+                            "headers": info.get("http_headers") or {},
+                        }
+                raise RuntimeError("yt-dlp returned no stream url")
 
-        try:
-            async with _extract_sem:
-                data = await asyncio.to_thread(_extract)
-            _last_stream_errors.pop(video_id, None)
-            _stream_cache[video_id] = (time.time(), data)
-            return data
-        except Exception as exc:
-            _last_stream_errors[video_id] = str(exc)[:300]
-            # Graceful fallback to official iTunes AAC/M4A stream when cloud IP lacks YouTube cookies
+            try:
+                async with _extract_sem:
+                    data = await asyncio.to_thread(_extract_yt)
+                _last_stream_errors.pop(video_id, None)
+                _stream_cache[video_id] = (time.time(), data)
+                return data
+            except Exception as exc:
+                _last_stream_errors[video_id] = str(exc)[:300]
+
+        track_title = (title or "").strip()
+        track_artist = (artist or "").strip()
+        if not track_title:
             try:
                 def _song_meta():
                     info = ytmusic.get_song(video_id)
                     vd = (info or {}).get("videoDetails") or {}
                     return (vd.get("title") or "").strip(), (vd.get("author") or "").strip()
 
-                title, author = await asyncio.to_thread(_song_meta)
-                if title:
-                    term = f"{title} {author}".strip()
-                    async with httpx.AsyncClient(timeout=8.0) as client:
-                        r = await client.get(
-                            "https://itunes.apple.com/search",
-                            params={"term": term, "media": "music", "entity": "song", "limit": 1},
-                        )
-                        if r.status_code == 200:
-                            results = r.json().get("results") or []
-                            if results and results[0].get("previewUrl"):
-                                fallback_data = {
-                                    "url": results[0]["previewUrl"],
-                                    "ext": "m4a",
-                                    "duration": int((results[0].get("trackTimeMillis") or 30000) / 1000),
-                                    "filesize": 0,
-                                    "headers": {"User-Agent": "Mozilla/5.0"},
-                                }
-                                _stream_cache[video_id] = (time.time(), fallback_data)
-                                return fallback_data
+                track_title, track_artist = await asyncio.to_thread(_song_meta)
             except Exception:
                 pass
-            return None
+
+        if track_title:
+            saavn_data = await _resolve_jiosaavn(track_title, track_artist)
+            if saavn_data:
+                _last_stream_errors.pop(video_id, None)
+                _stream_cache[video_id] = (time.time(), saavn_data)
+                return saavn_data
+
+            itunes_data = await _resolve_itunes(track_title, track_artist)
+            if itunes_data:
+                _last_stream_errors.pop(video_id, None)
+                _stream_cache[video_id] = (time.time(), itunes_data)
+                return itunes_data
+
+        return None
 
 
 def schedule_prefetch(video_ids: List[str]) -> None:
+    is_render = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"))
+    if is_render and os.getenv("VERVE_ENABLE_PREFETCH") != "1":
+        return
+
     async def _worker(vid: str):
         if vid and not vid.startswith("trk-"):
             await resolve_stream_info(vid)
 
-    for vid in video_ids[:6]:
+    for vid in video_ids[:4]:
         if vid and vid not in _stream_cache:
             asyncio.create_task(_worker(vid))

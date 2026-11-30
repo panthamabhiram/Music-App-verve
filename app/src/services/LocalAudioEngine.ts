@@ -245,9 +245,60 @@ type EngineCallbacks = {
   onPlayStateChange: (isPlaying: boolean) => void;
 };
 
+function cleanSearchTitle(raw: string): string {
+  return raw
+    .replace(/\s*[\(\[].*?[\)\]]/g, ' ')
+    .replace(/[-|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchItunesDirectFallback(track: TrackObject): Promise<string | null> {
+  const artist = track.artists[0]?.name?.split(',')[0]?.trim() || '';
+  const cleanedTitle = cleanSearchTitle(track.name);
+  const queries = [
+    `${track.name} ${artist}`.trim(),
+    `${cleanedTitle} ${artist}`.trim(),
+    cleanedTitle,
+  ].filter((q, idx, arr) => q.length > 0 && arr.indexOf(q) === idx);
+
+  for (const country of ['IN', 'US']) {
+    for (const term of queries) {
+      try {
+        const res = await fetch(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=${country}&media=music&entity=song&limit=1`
+        );
+        if (!res.ok) continue;
+        const data = (await res.json()) as { results?: Array<{ previewUrl?: string }> };
+        const previewUrl = data.results?.[0]?.previewUrl;
+        if (!previewUrl) continue;
+
+        try {
+          const audioRes = await fetch(previewUrl);
+          if (audioRes.ok) {
+            const buf = await audioRes.arrayBuffer();
+            return URL.createObjectURL(new Blob([buf], { type: 'audio/mp4' }));
+          }
+        } catch {
+          // fallback to direct CDN URL
+        }
+        return previewUrl;
+      } catch {
+        // try next query
+      }
+    }
+  }
+  return null;
+}
+
+function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+}
+
 /**
  * Singleton Audio Engine outside React (Layer 1 of the reverse-engineered blueprint).
- * Uses HTMLAudioElement + Web Audio API AudioContext -> GainNode -> AnalyserNode -> destination.
+ * Uses HTMLAudioElement (+ Web Audio SpatialAudioDSP on desktop; direct native Audio pipeline on mobile).
  */
 class LocalAudioEngine {
   private audioEl: HTMLAudioElement;
@@ -255,7 +306,13 @@ class LocalAudioEngine {
   private dsp: SpatialAudioDSP | null = null;
   private gainNode: GainNode | null = null;
   private analyserNode: AnalyserNode | null = null;
+  private useNativePipeline = isMobileBrowser();
   private blobUrlCache = new Map<string, string>();
+  private fallbackUrlCache = new Map<string, string>();
+  private fallbackPromises = new Map<string, Promise<string | null>>();
+  private fallbackAttempted = new Set<string>();
+  private stallTimer: number | null = null;
+  private currentTrack: TrackObject | null = null;
   private currentTrackId: string | null = null;
   private callbacks: EngineCallbacks | null = null;
   private volume = 0.75;
@@ -269,16 +326,26 @@ class LocalAudioEngine {
   constructor() {
     this.audioEl = new Audio();
     this.audioEl.preload = 'auto';
-    this.audioEl.crossOrigin = 'anonymous';
+    if (!this.useNativePipeline) {
+      this.audioEl.crossOrigin = 'anonymous';
+    }
+    this.audioEl.volume = this.muted ? 0 : this.volume;
 
     this.audioEl.addEventListener('timeupdate', () => {
       if (!this.callbacks) return;
       const pos = Math.floor(this.audioEl.currentTime * 1000);
       const dur = Number.isFinite(this.audioEl.duration) ? Math.floor(this.audioEl.duration * 1000) : 0;
+      if (pos > 0) this.clearStallTimer();
       this.callbacks.onTimeUpdate(pos, dur);
     });
 
+    this.audioEl.addEventListener('playing', () => {
+      this.clearStallTimer();
+      this.callbacks?.onPlayStateChange(true);
+    });
+
     this.audioEl.addEventListener('ended', () => {
+      this.clearStallTimer();
       this.callbacks?.onEnded();
     });
 
@@ -289,31 +356,52 @@ class LocalAudioEngine {
     this.audioEl.addEventListener('pause', () => {
       this.callbacks?.onPlayStateChange(false);
     });
+
+    this.audioEl.addEventListener('error', () => {
+      this.clearStallTimer();
+      const active = this.currentTrack;
+      if (active && !this.fallbackAttempted.has(active.id)) {
+        void this.playFallback(active);
+      }
+    });
+  }
+
+  private clearStallTimer(): void {
+    if (this.stallTimer !== null) {
+      window.clearTimeout(this.stallTimer);
+      this.stallTimer = null;
+    }
   }
 
   private ensureWebAudioGraph() {
-    if (this.audioCtx) {
-      if (this.audioCtx.state === 'suspended') {
-        void this.audioCtx.resume();
+    if (this.useNativePipeline) return;
+
+    try {
+      if (this.audioCtx) {
+        if (this.audioCtx.state === 'suspended') {
+          void this.audioCtx.resume();
+        }
+        return;
       }
-      return;
+
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      this.audioCtx = new Ctx({ latencyHint: 'playback' });
+      const source = this.audioCtx.createMediaElementSource(this.audioEl);
+      this.dsp = new SpatialAudioDSP(this.audioCtx);
+      this.dsp.applySettings(this.dspSettings);
+      this.gainNode = this.audioCtx.createGain();
+      this.analyserNode = this.audioCtx.createAnalyser();
+      this.analyserNode.fftSize = 64;
+
+      this.gainNode.gain.value = this.muted ? 0 : this.volume;
+
+      source.connect(this.dsp.input);
+      this.dsp.output.connect(this.gainNode);
+      this.gainNode.connect(this.analyserNode);
+      this.analyserNode.connect(this.audioCtx.destination);
+    } catch {
+      this.useNativePipeline = true;
     }
-
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    this.audioCtx = new Ctx({ latencyHint: 'playback' });
-    const source = this.audioCtx.createMediaElementSource(this.audioEl);
-    this.dsp = new SpatialAudioDSP(this.audioCtx);
-    this.dsp.applySettings(this.dspSettings);
-    this.gainNode = this.audioCtx.createGain();
-    this.analyserNode = this.audioCtx.createAnalyser();
-    this.analyserNode.fftSize = 64;
-
-    this.gainNode.gain.value = this.muted ? 0 : this.volume;
-
-    source.connect(this.dsp.input);
-    this.dsp.output.connect(this.gainNode);
-    this.gainNode.connect(this.analyserNode);
-    this.analyserNode.connect(this.audioCtx.destination);
   }
 
   public setDSPSettings(settings: AudioDSPSettings): void {
@@ -325,32 +413,109 @@ class LocalAudioEngine {
     this.callbacks = cb;
   }
 
+  private getOrFetchItunesUrl(track: TrackObject): Promise<string | null> {
+    const cached = this.fallbackUrlCache.get(track.id);
+    if (cached) return Promise.resolve(cached);
+    const inflight = this.fallbackPromises.get(track.id);
+    if (inflight) return inflight;
+    const p = fetchItunesDirectFallback(track).then((url) => {
+      if (url) this.fallbackUrlCache.set(track.id, url);
+      this.fallbackPromises.delete(track.id);
+      return url;
+    });
+    this.fallbackPromises.set(track.id, p);
+    return p;
+  }
+
+  private async playFallback(track: TrackObject): Promise<void> {
+    if (this.fallbackAttempted.has(track.id)) return;
+    this.fallbackAttempted.add(track.id);
+    this.clearStallTimer();
+
+    let url: string | undefined = this.fallbackUrlCache.get(track.id);
+    if (!url && track.source !== 'demo') {
+      url = (await this.getOrFetchItunesUrl(track)) || undefined;
+    }
+    if (!url) {
+      let wavUrl = this.blobUrlCache.get(track.id);
+      if (!wavUrl) {
+        wavUrl = await renderTrackWavUrl(track);
+        this.blobUrlCache.set(track.id, wavUrl);
+      }
+      url = wavUrl;
+    }
+
+    if (this.currentTrackId !== track.id) return;
+    this.ensureWebAudioGraph();
+    this.audioEl.src = url;
+    this.audioEl.currentTime = 0;
+    try {
+      await this.audioEl.play();
+    } catch {
+      this.callbacks?.onPlayStateChange(false);
+    }
+  }
+
   public async loadAndPlay(track: TrackObject): Promise<void> {
     this.ensureWebAudioGraph();
+    this.currentTrack = track;
+    this.clearStallTimer();
 
-    let url = track.previewUrl || this.blobUrlCache.get(track.id);
+    const cachedFallback = this.fallbackUrlCache.get(track.id);
+    let url = cachedFallback;
+    if (!url && track.previewUrl) {
+      const artist = track.artists[0]?.name?.split(',')[0]?.trim() || '';
+      url = track.previewUrl.startsWith('/api/stream/')
+        ? `${track.previewUrl}?title=${encodeURIComponent(track.name)}&artist=${encodeURIComponent(artist)}`
+        : track.previewUrl;
+    }
+    if (!url) {
+      url = this.blobUrlCache.get(track.id);
+    }
     if (!url) {
       url = await renderTrackWavUrl(track);
       this.blobUrlCache.set(track.id, url);
     }
 
-    if (this.currentTrackId !== track.id) {
+    if (this.currentTrackId !== track.id || this.audioEl.src !== url) {
       this.currentTrackId = track.id;
+      this.fallbackAttempted.delete(track.id);
       this.audioEl.src = url;
       this.audioEl.currentTime = 0;
     }
 
-    await this.audioEl.play();
+    // Pre-warm iTunes IN/US fallback in case Render is cold-starting
+    if (!cachedFallback && track.source !== 'demo') {
+      void this.getOrFetchItunesUrl(track);
+      this.stallTimer = window.setTimeout(() => {
+        if (this.currentTrackId === track.id && this.audioEl.readyState < 2 && !this.fallbackAttempted.has(track.id)) {
+          void this.playFallback(track);
+        }
+      }, 2600);
+    }
+
+    try {
+      await this.audioEl.play();
+    } catch {
+      await this.playFallback(track);
+    }
   }
 
   public async resume(): Promise<void> {
     this.ensureWebAudioGraph();
     if (this.audioEl.src) {
-      await this.audioEl.play();
+      try {
+        await this.audioEl.play();
+      } catch {
+        if (this.currentTrack) {
+          await this.playFallback(this.currentTrack);
+        }
+      }
     }
   }
 
   public pause(): void {
+    this.clearStallTimer();
     this.audioEl.pause();
   }
 

@@ -88,7 +88,7 @@ export const NowPlayingBar: React.FC = () => {
       style={
         track
           ? {
-              background: `linear-gradient(90deg, ${track.accentColor}30 0%, rgba(15, 17, 21, 0.94) 48%, rgba(12, 13, 16, 0.96) 100%)`,
+              background: `linear-gradient(105deg, ${track.accentColor}44 0%, rgba(16, 20, 26, 0.56) 46%, rgba(12, 16, 22, 0.62) 100%)`,
             }
           : undefined
       }

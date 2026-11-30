@@ -20,6 +20,7 @@ import {
 import { HomePage } from './routes/HomePage';
 import { PlaylistPage } from './routes/PlaylistPage';
 import { SearchPage } from './routes/SearchPage';
+import { getAnyTrack } from './services/MusicApiService';
 import { useAuthStore } from './store/useAuthStore';
 import { useLibraryStore } from './store/useLibraryStore';
 import { usePlayerStore } from './store/usePlayerStore';
@@ -34,10 +35,12 @@ const ShellContent: React.FC = () => {
   const initAuth = useAuthStore((s) => s.initAuth);
   const userId = useAuthStore((s) => s.user?.id);
   const hydrateFromBackend = useLibraryStore((s) => s.hydrateFromBackend);
+  const currentTrackId = usePlayerStore((s) => s.currentTrackId);
   const togglePlay = usePlayerStore((s) => s.togglePlay);
   const next = usePlayerStore((s) => s.next);
   const previous = usePlayerStore((s) => s.previous);
   const openModal = useUIStore((s) => s.openModal);
+  const ambientAccent = (currentTrackId ? getAnyTrack(currentTrackId)?.accentColor : null) || '#10b981';
 
   useEffect(() => {
     void initAuth();
@@ -86,7 +89,11 @@ const ShellContent: React.FC = () => {
   }, [togglePlay, next, previous, openModal]);
 
   return (
-    <div className="spotify-shell" data-testid="root">
+    <div
+      className="spotify-shell"
+      data-testid="root"
+      style={{ '--ambient-accent': ambientAccent } as React.CSSProperties}
+    >
       <a href="#main-view" className="skip-link">
         Skip to main content
       </a>
