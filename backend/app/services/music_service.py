@@ -512,6 +512,43 @@ async def _resolve_jiosaavn(title: str, artist: str) -> Optional[Dict[str, Any]]
     title_words = {w for w in re.findall(r"[a-z0-9]+", clean_title.lower()) if len(w) >= 2}
 
     async with httpx.AsyncClient(timeout=5.5, follow_redirects=True) as client:
+        # 1. Try Cloudflare-fronted Saavn API first (works cleanly from Render US without India geo-blocking)
+        for q in queries:
+            try:
+                sr = await client.get(
+                    "https://saavn.sumit.co/api/search/songs",
+                    params={"query": q, "limit": "5"},
+                    timeout=4.5,
+                )
+                if sr.status_code == 200:
+                    sdata = (sr.json().get("data") or {}).get("results") or []
+                    if sdata:
+                        def _score_sumit(item: Dict[str, Any]) -> int:
+                            cand = html.unescape(item.get("name") or "").lower()
+                            cand_words = set(re.findall(r"[a-z0-9]+", cand))
+                            overlap = len(title_words & cand_words)
+                            exact = 5 if cand == clean_title.lower() else 0
+                            return overlap * 2 + exact
+
+                        best = sorted(sdata, key=_score_sumit, reverse=True)[0]
+                        min_req = max(1, (len(title_words) + 1) // 2) if title_words else 0
+                        cand_words = set(re.findall(r"[a-z0-9]+", html.unescape(best.get("name") or "").lower()))
+                        if len(title_words & cand_words) >= min_req:
+                            downloads = best.get("downloadUrl") or []
+                            for pref in ("320kbps", "160kbps", "96kbps"):
+                                hit = next((d.get("url") for d in downloads if d.get("quality") == pref and d.get("url")), None)
+                                if hit:
+                                    return {
+                                        "url": hit,
+                                        "ext": "mp4",
+                                        "duration": int(best.get("duration") or 180),
+                                        "filesize": 0,
+                                        "headers": {"User-Agent": "Mozilla/5.0"},
+                                    }
+            except Exception:
+                continue
+
+        # 2. Direct JioSaavn encrypted endpoint fallback
         for q in queries:
             try:
                 r = await client.get(
@@ -623,8 +660,8 @@ async def resolve_stream_info(
                 return cached
 
         yt_cookies = os.getenv("YT_COOKIES", "").strip()
-        is_render = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"))
-        enable_ytdlp = bool(yt_cookies) or os.getenv("VERVE_ENABLE_YTDLP") == "1" or not is_render
+        is_cloud = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("PORT") in ("10000", "7860"))
+        enable_ytdlp = bool(yt_cookies) or os.getenv("VERVE_ENABLE_YTDLP") == "1" or not is_cloud
 
         if enable_ytdlp:
             def _extract_yt():
@@ -704,8 +741,8 @@ async def resolve_stream_info(
 
 
 def schedule_prefetch(video_ids: List[str]) -> None:
-    is_render = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID"))
-    if is_render and os.getenv("VERVE_ENABLE_PREFETCH") != "1":
+    is_cloud = bool(os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("PORT") in ("10000", "7860"))
+    if is_cloud and os.getenv("VERVE_ENABLE_PREFETCH") != "1":
         return
 
     async def _worker(vid: str):

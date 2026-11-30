@@ -64,8 +64,9 @@ async def health() -> Dict[str, Any]:
     return {
         "status": "ok",
         "brand": "Verve",
-        "engine": "fastapi+ytmusicapi+yt-dlp",
-        "auth": "jwt+mobile-otp+supabase-ready",
+        "version": "2.2.0",
+        "engine": "fastapi+ytmusicapi+saavn+itunes",
+        "auth": "jwt+email+supabase-ready",
     }
 
 
