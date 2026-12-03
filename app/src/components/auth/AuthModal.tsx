@@ -140,9 +140,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose }) => {
         <div
           role="status"
           style={{
-            backgroundColor: 'rgba(16, 185, 129, 0.16)',
-            border: '1px solid rgba(16, 185, 129, 0.45)',
-            color: '#6ee7b7',
+            backgroundColor: 'var(--verve-accent-soft, rgba(223, 167, 80, 0.14))',
+            border: '1px solid var(--verve-accent-border, rgba(223, 167, 80, 0.42))',
+            color: '#efc278',
             padding: '10px 12px',
             borderRadius: 10,
             fontSize: 13,
@@ -236,7 +236,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose }) => {
               required
               style={{
                 ...inputStyle,
-                border: '1px solid rgba(16, 185, 129, 0.55)',
+                border: '1px solid var(--verve-accent-border, rgba(223, 167, 80, 0.48))',
                 fontSize: 17,
                 letterSpacing: '0.2em',
                 textAlign: 'center',

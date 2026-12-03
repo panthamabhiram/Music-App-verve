@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { apiUrl } from '../services/apiBase';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 
 export interface AuthUser {
@@ -126,7 +127,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
       const token = get().token;
       if (!token) return;
       try {
-        const res = await fetch('/api/auth/me', {
+        const res = await fetch(apiUrl('/api/auth/me'), {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok) {
@@ -170,7 +171,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
           }
         }
 
-        const res = await fetch('/api/auth/login', {
+        const res = await fetch(apiUrl('/api/auth/login'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: email, password }),
@@ -231,7 +232,7 @@ export const useAuthStore = create<AuthState>((set, get) => {
           return false;
         }
 
-        const res = await fetch('/api/auth/register', {
+        const res = await fetch(apiUrl('/api/auth/register'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ username: email, password, displayName: displayName?.trim() }),
